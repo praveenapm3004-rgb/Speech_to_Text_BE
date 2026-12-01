@@ -1,53 +1,55 @@
-# Speech-to-Text – Frontend
+# Speech-to-Text – Backend
 
-This is the frontend of my Speech-to-Text application, built with React and Vite.
+This is the backend of my Speech-to-Text application, developed using Python and FastAPI.
 
-The application allows users to record their voice, view the transcribed text, and translate it into a selected language. It also provides options to save transcripts, download them, and view previously saved recordings.
+It handles audio processing, speech recognition, translation, and database operations. For speech recognition, the application uses Faster-Whisper. It also uses NLLB-200 for translating the generated transcript into the selected language.
+
+The frontend communicates with the backend through REST APIs and WebSockets.
 
 ## Features
 
-- Record speech directly from the browser.
-- View transcription results in the Live Studio.
-- Support for multilingual speech recognition.
-- Display the original transcript.
-- Select a language to translate the transcript.
-- Automatically update the translation when the target language changes.
-- Save and download transcripts.
-- View saved recordings in the History section.
-- Check transcription statistics on the Dashboard.
+- Live audio transcription using WebSocket.
+- Speech recognition using Faster-Whisper.
+- Automatic language detection.
+- Support for multilingual audio.
+- Audio file transcription.
+- Translation using the NLLB-200 model.
+- Save and retrieve transcription records from MySQL.
+- APIs for managing saved transcriptions.
+- Dashboard statistics.
 
 ## Technologies Used
 
-- React – Building the user interface.
-- Vite – Frontend development and build tool.
-- JavaScript – Application functionality.
-- CSS / Tailwind CSS – Styling and responsive layout.
-- Axios – Communicating with backend APIs.
-- WebSocket – Sending audio data for live transcription.
+| Technology | Usage |
+|---|---|
+| Python | Backend development |
+| FastAPI | API development |
+| Faster-Whisper | Speech recognition |
+| NLLB-200 | Text translation |
+| MySQL | Storing transcription records |
+| SQLAlchemy | Database operations |
+| WebSocket | Live audio communication |
+| Uvicorn | Running the application |
 
 ## Project Structure
 
 ```text
-frontend/
-├── public/
-├── src/
-│   ├── api/
-│   │   └── axios.js
-│   ├── assets/
-│   ├── components/
-│   ├── hooks/
-│   │   └── useRecording.js
-│   ├── pages/
-│   │   ├── Dashboard.jsx
-│   │   ├── History.jsx
-│   │   └── Studio.jsx
-│   ├── utils/
-│   ├── App.jsx
-│   └── main.jsx
-├── index.html
-├── package.json
-├── package-lock.json
-└── vite.config.js
+backend/
+├── routers/
+├── tests/
+├── main.py
+├── config.py
+├── database.py
+├── models.py
+├── schemas.py
+├── crud.py
+├── audio_storage.py
+├── whisper_service.py
+├── translation_service.py
+├── websocket_manager.py
+├── requirements.txt
+├── .env.example
+└── README.md
 ```
 
 ## Getting Started
@@ -55,68 +57,129 @@ frontend/
 ### 1. Clone the repository
 
 ```bash
-git clone YOUR_FRONTEND_REPOSITORY_URL
-cd frontend
+git clone YOUR_BACKEND_REPOSITORY_URL
+cd backend
 ```
 
-### 2. Install dependencies
+### 2. Create a virtual environment
 
 ```bash
-npm install
+python -m venv venv
 ```
 
-### 3. Configure the backend
+Activate it using PowerShell:
 
-Make sure the backend server is running at:
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+### 3. Install the required packages
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Configure the database
+
+Create a MySQL database named:
+
+```sql
+CREATE DATABASE speech_to_text_db;
+```
+
+### 5. Configure environment variables
+
+Create a `.env` file in the backend directory using `.env.example` as a reference.
+
+Update the database username, password, and other settings according to your local setup.
+
+Do not upload your actual `.env` file or database credentials to GitHub.
+
+### 6. Start the backend server
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+The backend will be available at:
 
 ```text
 http://localhost:8000
 ```
 
-The WebSocket connection used for live transcription is:
+FastAPI documentation:
+
+```text
+http://localhost:8000/docs
+```
+
+## Speech Recognition
+
+The application uses Faster-Whisper to convert spoken audio into text.
+
+The model is configured to run locally, with the model size, device, and compute type controlled by the backend configuration.
+
+The first run may take additional time because the required model files need to be downloaded.
+
+## Translation
+
+For translation, the backend uses Meta's NLLB-200 multilingual translation model.
+
+When a user selects a target language in the frontend, the backend processes the transcript and returns the translated text.
+
+The model runs locally, so a paid Google Cloud Translation API key is not required.
+
+## Database
+
+MySQL is used to store transcription records and related information.
+
+The database name used in this project is:
+
+```text
+speech_to_text_db
+```
+
+Database connection details are managed through environment variables.
+
+## Frontend Integration
+
+The backend communicates with the React frontend using:
+
+**REST APIs:** Used for transcription records, translation requests, and other data operations.
+
+**WebSocket:** Used to send audio data and receive transcription results during live recording.
+
+WebSocket endpoint:
 
 ```text
 ws://localhost:8000/ws/transcribe
 ```
 
-If your local configuration uses environment variables for API URLs, configure them before starting the frontend.
+## Running the Application
 
-### 4. Run the frontend
+Start the backend first:
 
 ```bash
+cd backend
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Then open another terminal and start the frontend:
+
+```bash
+cd frontend
+npm install
 npm run dev
 ```
 
-Open the application in your browser:
+Open:
 
 ```text
 http://localhost:5173
 ```
 
-## Application Pages
+## A Note About Accuracy
 
-**Dashboard**
+Transcription and translation quality can vary depending on audio clarity, background noise, accents, language combinations, and model limitations.
 
-Displays the total transcription count and provides an overview of saved activity.
-
-**Live Studio**
-
-This is the main recording area. Users can record speech, view the original transcription, choose a translation language, and save or download the results.
-
-**History**
-
-Displays previously saved transcription records so users can access their earlier work.
-
-## Backend Connection
-
-The frontend works with a FastAPI backend.
-
-- WebSocket is used for live audio transcription.
-- REST APIs are used for saving, retrieving, and managing transcription records.
-- Translation requests are handled by the backend.
-
-## Note
-
-The backend must be running for recording, transcription, translation, and database-related features to work.
-
-This frontend was developed as part of a Speech-to-Text application assignment.
+This project uses locally running open-source models for speech recognition and translation.
