@@ -2,37 +2,39 @@
 """
 database.py — Async SQLAlchemy engine, session factory, and Base model.
 
-- Uses aiomysql for async MySQL access.
-- Enables SSL automatically for TiDB Cloud.
-- Keeps local MySQL connections working without requiring SSL.
-- Safely creates the database if it does not exist.
+- Async MySQL access using aiomysql.
+- Automatic SSL/TLS for TiDB Cloud.
+- Local MySQL support without SSL.
+- Safe database initialization.
+- Existing tables and columns preserved.
 """
 
 import ssl
 
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from config import settings
 
 
-# ── Detect database host ────────────────────────────────────────────────────
+# ── SSL configuration ────────────────────────────────────────────────────────
 
 db_host = make_url(settings.database_url).host or ""
 
-# TiDB Cloud requires secure TLS connections.
-is_tidb_cloud = db_host.endswith("tidbcloud.com")
+is_tidb_cloud = db_host.lower().endswith("tidbcloud.com")
 
-# Use certificate verification.
-ssl_context = ssl.create_default_context() if is_tidb_cloud else None
+connect_args = {}
 
-# Apply SSL only for TiDB Cloud.
-connect_args = {"ssl": ssl_context} if ssl_context else {}
+if is_tidb_cloud:
+    ssl_context = ssl.create_default_context(
+        cafile=settings.db_ssl_ca or None
+    )
+    connect_args = {"ssl": ssl_context}
 
 
-# ── Async engine ─────────────────────────────────────────────────────────────
+# ── Main database engine ─────────────────────────────────────────────────────
 
 engine = create_async_engine(
     settings.database_url,
@@ -48,7 +50,7 @@ engine = create_async_engine(
 # ── Session factory ──────────────────────────────────────────────────────────
 
 AsyncSessionLocal = sessionmaker(
-    engine,
+    bind=engine,
     class_=AsyncSession,
     expire_on_commit=False,
 )
@@ -60,7 +62,7 @@ class Base(DeclarativeBase):
     pass
 
 
-# ── Dependency injection helper ─────────────────────────────────────────────
+# ── Database dependency ──────────────────────────────────────────────────────
 
 async def get_db() -> AsyncSession:
     async with AsyncSessionLocal() as session:
@@ -73,12 +75,12 @@ async def get_db() -> AsyncSession:
             await session.close()
 
 
-# ── Safe DB bootstrap ────────────────────────────────────────────────────────
+# ── Safe database initialization ─────────────────────────────────────────────
 
 async def create_database_if_not_exists() -> None:
     """
-    Connect without selecting a database and safely create it if necessary.
-    Never drops or alters an existing database.
+    Create the configured database if it does not exist.
+    Never drops or deletes an existing database.
     """
 
     root_engine = create_async_engine(
@@ -93,17 +95,21 @@ async def create_database_if_not_exists() -> None:
             await conn.execute(
                 text(
                     f"CREATE DATABASE IF NOT EXISTS `{settings.db_name}` "
-                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                    "CHARACTER SET utf8mb4 "
+                    "COLLATE utf8mb4_unicode_ci"
                 )
             )
     finally:
         await root_engine.dispose()
 
 
-# ── Create tables ────────────────────────────────────────────────────────────
+# ── Create tables and add missing nullable columns ───────────────────────────
 
 async def create_tables() -> None:
-    """Create tables and safely add missing nullable columns."""
+    """
+    Create missing tables and add missing nullable columns
+    to the existing transcriptions table.
+    """
 
     async with engine.begin() as conn:
 
