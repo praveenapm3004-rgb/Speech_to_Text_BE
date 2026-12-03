@@ -1,3 +1,10 @@
+---
+title: Speech to Text Backend
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Speech-to-Text – Backend
 
 This is the backend of my Speech-to-Text application, developed using Python and FastAPI.
