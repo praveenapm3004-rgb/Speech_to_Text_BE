@@ -1,5 +1,6 @@
 """Text translation endpoint backed by local NLLB-200 inference."""
 import asyncio
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -10,6 +11,8 @@ from translation_service import (
     UnsupportedLanguageError,
     translate_text,
 )
+
+logger = logging.getLogger("speech_to_text.translation")
 
 router = APIRouter(prefix="/api/translate", tags=["translation"])
 
@@ -50,6 +53,7 @@ async def translate_transcription(payload: TranslationRequest):
             detected,
         )
     except UnsupportedLanguageError as exc:
+        logger.warning("Rejected unsupported translation request: %s", exc)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except TranslationError as exc:
         status_code = (
@@ -58,6 +62,12 @@ async def translate_transcription(payload: TranslationRequest):
             or "could not load" in str(exc).lower()
             or "out of memory" in str(exc).lower()
             else 502
+        )
+        logger.error(
+            "Translation request failed (status=%d, target=%s): %s",
+            status_code,
+            payload.target_language,
+            exc,
         )
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 

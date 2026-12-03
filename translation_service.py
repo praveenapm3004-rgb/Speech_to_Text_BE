@@ -6,6 +6,7 @@ import threading
 from typing import Optional
 
 from config import settings
+from language_catalog import NLLB_LANGUAGE_CODES
 
 logger = logging.getLogger("speech_to_text.translation")
 
@@ -135,6 +136,11 @@ class NllbTranslationService:
             return self._tokenizer
         with self._load_lock:
             if self._tokenizer is None:
+                logger.info(
+                    "Loading NLLB tokenizer %s (cache_dir=%s).",
+                    MODEL_ID,
+                    settings.nllb_cache_dir,
+                )
                 try:
                     from transformers import AutoTokenizer
 
@@ -148,8 +154,18 @@ class NllbTranslationService:
                     self._language_code_ids = self._extract_language_code_ids(
                         self._tokenizer
                     )
+                    logger.info(
+                        "NLLB tokenizer ready (%d language codes).",
+                        len(self._language_code_ids),
+                    )
                 except Exception as exc:
-                    logger.exception("Could not load NLLB tokenizer.")
+                    logger.exception(
+                        "Could not load the NLLB tokenizer %s (cache_dir=%s). "
+                        "Check Hugging Face access, network connectivity, and "
+                        "free disk space.",
+                        MODEL_ID,
+                        settings.nllb_cache_dir,
+                    )
                     raise TranslationError(
                         "Could not load the NLLB tokenizer. Check model-cache disk space "
                         "and access to Hugging Face."
@@ -175,15 +191,14 @@ class NllbTranslationService:
         return self._language_code_ids
 
     def supported_languages(self) -> list[dict]:
-        language_code_ids = self._language_ids()
-        codes = sorted(
-            code
-            for code in language_code_ids
-            if re.fullmatch(r"[a-z]{3}_[A-Z][a-z]{3}", code)
-        )
+        """Return the static NLLB-200 catalog without loading the tokenizer.
+
+        The catalog is intentionally static so the ``/api/languages`` endpoint
+        never triggers a Hugging Face download or model initialization.
+        """
         return [
             {"code": code, "name": _language_name(code)}
-            for code in codes
+            for code in sorted(NLLB_LANGUAGE_CODES)
         ]
 
     def _resolve_language_code(self, language: str, language_codes: set[str]) -> Optional[str]:
@@ -324,6 +339,20 @@ class NllbTranslationService:
     def _load_model(self):
         if self._model is not None:
             return self._model
+        # Guarded by _load_lock so simultaneous first requests cannot each
+        # start a duplicate (memory-heavy) model download/initialization.
+        with self._load_lock:
+            if self._model is None:
+                self._initialize_model()
+        return self._model
+
+    def _initialize_model(self):
+        logger.info(
+            "Loading NLLB model %s (device=%s, cache_dir=%s).",
+            MODEL_ID,
+            settings.nllb_device,
+            settings.nllb_cache_dir,
+        )
         try:
             import torch
             from transformers import AutoModelForSeq2SeqLM
@@ -351,16 +380,21 @@ class NllbTranslationService:
             ).to(self._device)
             model.eval()
             self._model = model
+            logger.info("NLLB model ready on %s.", self._device)
         except TranslationError:
             raise
         except Exception as exc:
-            logger.exception("Could not load NLLB model.")
+            logger.exception(
+                "Could not load NLLB model %s (device=%s, cache_dir=%s).",
+                MODEL_ID,
+                settings.nllb_device,
+                settings.nllb_cache_dir,
+            )
             if isinstance(exc, MemoryError) or "out of memory" in str(exc).lower():
                 detail = "The system ran out of memory while loading NLLB-200."
             else:
                 detail = "Could not load NLLB-200. Check dependencies, model cache, and available memory."
             raise TranslationError(detail) from exc
-        return self._model
 
     def _translate_chunk(self, text: str, source: str, target: str) -> str:
         import torch
@@ -382,7 +416,9 @@ class NllbTranslationService:
                     do_sample=False,
                 )
         except RuntimeError as exc:
-            logger.exception("NLLB inference failed.")
+            logger.exception(
+                "NLLB inference failed (source=%s, target=%s).", source, target
+            )
             if "out of memory" in str(exc).lower():
                 raise TranslationError(
                     "The system ran out of memory during NLLB translation."
@@ -412,6 +448,12 @@ class NllbTranslationService:
         target_language: str,
         detected_language: str = "auto",
     ) -> tuple[str, str]:
+        logger.info(
+            "Translation requested (source=%s, target=%s, chars=%d).",
+            source_language or "auto",
+            target_language,
+            len(text),
+        )
         tokenizer = self._load_tokenizer()
         language_codes = set(self._language_ids())
         if target_language not in language_codes:

@@ -291,25 +291,21 @@ class TranscriptionServiceTests(unittest.TestCase):
         self.assertEqual(result.source_language, "auto")
         self.assertEqual(result.detected_source_languages, "tam_Taml, eng_Latn")
 
-    def test_translation_catalog_comes_from_nllb_tokenizer_codes(self):
+    def test_translation_catalog_is_static_and_loads_no_model(self):
         service = NllbTranslationService()
-        service._tokenizer = SimpleNamespace(
-            lang_code_to_id={
-                "eng_Latn": 0,
-                "tam_Taml": 1,
-                "hin_Deva": 2,
-                "fake": 3,
-            }
-        )
         catalog = service.supported_languages()
-        self.assertEqual(
-            {item["code"] for item in catalog},
-            {"eng_Latn", "tam_Taml", "hin_Deva"},
+        self.assertTrue(
+            {"eng_Latn", "tam_Taml", "hin_Deva"}.issubset(
+                {item["code"] for item in catalog}
+            )
         )
-        self.assertEqual(
-            {item["name"] for item in catalog},
-            {"English", "Tamil", "Hindi"},
-        )
+        names = {item["code"]: item["name"] for item in catalog}
+        self.assertEqual(names["eng_Latn"], "English")
+        self.assertEqual(names["tam_Taml"], "Tamil")
+        self.assertEqual(names["hin_Deva"], "Hindi")
+        # Serving the catalog must not download or initialize the tokenizer/model.
+        self.assertIsNone(service._tokenizer)
+        self.assertIsNone(service._model)
 
     def test_mixed_script_runs_resolve_languages_independently(self):
         service = NllbTranslationService()

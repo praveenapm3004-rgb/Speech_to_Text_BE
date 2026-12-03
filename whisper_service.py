@@ -11,6 +11,7 @@ import av
 import numpy as np
 
 from config import settings
+from language_catalog import WHISPER_LANGUAGE_CODE_SET
 
 logger = logging.getLogger("speech_to_text.whisper")
 
@@ -81,9 +82,7 @@ def decode_audio_bytes_to_pcm16k(audio_bytes: bytes) -> np.ndarray:
 
 def is_supported_whisper_language(language: str) -> bool:
     """Return whether Faster-Whisper recognizes a multilingual language code."""
-    from faster_whisper.tokenizer import _LANGUAGE_CODES
-
-    if language not in _LANGUAGE_CODES:
+    if language not in WHISPER_LANGUAGE_CODE_SET:
         return False
     return not settings.whisper_model.lower().endswith(".en") or language == "en"
 
